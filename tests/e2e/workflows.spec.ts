@@ -69,6 +69,13 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   expect(result.name).toBe("sample-compressed.pdf");
   expect(result.pdf.getPages().map(p => p.getSize())).toEqual([{width: 450, height: 600}, {width: 450, height: 600}]);
   expect(result.bytes.byteLength).toBeLessThan(input.byteLength);
+
+  await page.getByLabel("Output quality").selectOption("maximum");
+  await expect(page.getByText(/Fine print may be harder to read/)).toBeVisible();
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  const maximum = await download(page);
+  expect(maximum.pdf.getPages().map(p => p.getSize())).toEqual(result.pdf.getPages().map(p => p.getSize()));
+  expect(maximum.bytes.byteLength).toBeLessThan(result.bytes.byteLength * 0.75);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(unexpected).toEqual([]);
 });
@@ -84,4 +91,9 @@ test("does not offer a larger scan output, and errors recover", async ({page}) =
   await expect(page.getByText(/No savings/)).toBeVisible();
   await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(/try Maximum compression/)).toBeVisible();
+  await page.getByLabel("Output quality").selectOption("maximum");
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  await expect(page.getByText(/already the strongest setting/)).toBeVisible();
+  await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
 });

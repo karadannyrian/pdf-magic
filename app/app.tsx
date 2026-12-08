@@ -68,7 +68,10 @@ export function App() {
         const original = originals[0];
         const bytes = await compressScan(original, preset, (done, total) => setProgress({done, total}), signal);
         if (bytes.byteLength >= original.size) {
-          setNotice(`No savings: the original is ${formatBytes(original.size)} and the compressed copy would be ${formatBytes(bytes.byteLength)}. Keep the original or try a smaller preset.`);
+          const nextStep = preset === "maximum"
+            ? "Keep the original. This is already the strongest setting."
+            : "Keep the original or try Maximum compression.";
+          setNotice(`No savings: the original is ${formatBytes(original.size)} and the compressed copy would be ${formatBytes(bytes.byteLength)}. ${nextStep}`);
         } else {
           setResult({
             blob: new Blob([new Uint8Array(bytes)], {type: "application/pdf"}),
@@ -122,11 +125,12 @@ export function App() {
           onRemove={id => { setFiles(items => items.filter(item => item.id !== id)); clearOutcome(); }}/>
         {!isMerge && <div className="space-y-1">
           <label htmlFor="quality" className="block text-sm font-semibold">Output quality</label>
-          <select id="quality" value={preset} disabled={busy}
+          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" ? "max-note" : undefined}
             onChange={e => { setPreset(e.target.value as ScanPreset); clearOutcome(); }}
             className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm sm:w-auto">
             {Object.entries(scanPresets).map(([key, value]) => <option key={key} value={key}>{value.label} ({value.dpi} dpi max)</option>)}
           </select>
+          {preset === "maximum" && <p id="max-note" className="text-sm text-muted-foreground">Fine print may be harder to read. Check the output before sharing it.</p>}
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || files.length < (isMerge ? 2 : 1)} onClick={() => void run()}>
