@@ -33,3 +33,4 @@ export const scanPresets = {
   maximum: { label: "Maximum compression", dpi: 72, quality: 0.38 },
 } as const;
 export type ScanPreset = keyof typeof scanPresets;
+export type ScanSettings = { dpi: number; quality: number };

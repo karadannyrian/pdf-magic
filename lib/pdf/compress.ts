@@ -1,7 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { AnnotationMode, getDocument, GlobalWorkerOptions, PasswordResponses } from "pdfjs-dist";
 import workerURL from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { MAX_SCAN_PAGES, scanPresets, type ScanPreset } from "./files";
+import { MAX_SCAN_PAGES, type ScanSettings } from "./files";
 
 GlobalWorkerOptions.workerSrc = workerURL;
 
@@ -15,7 +15,7 @@ function encodeJpeg(canvas: HTMLCanvasElement, quality: number) {
 }
 
 export async function compressScan(
-  file: File, preset: ScanPreset, progress: (done: number, total: number) => void, signal: AbortSignal,
+  file: File, { dpi, quality }: ScanSettings, progress: (done: number, total: number) => void, signal: AbortSignal,
 ) {
   const data = await file.arrayBuffer();
   signal.throwIfAborted();
@@ -45,7 +45,6 @@ export async function compressScan(
     if (source.numPages === 0) throw new Error("This PDF has no pages.");
     if (source.numPages > MAX_SCAN_PAGES) throw new Error("Scan compression supports up to 200 pages per file.");
     const output = await PDFDocument.create();
-    const { dpi, quality } = scanPresets[preset];
     progress(0, source.numPages);
 
     for (let index = 1; index <= source.numPages; index++) {

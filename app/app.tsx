@@ -4,10 +4,12 @@ import { FileDrop } from "@/components/file-drop";
 import { FileList, type SelectedPdf } from "@/components/file-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatBytes, moveItem, scanPresets, validateFiles, type ScanPreset } from "@/lib/pdf/files";
+import { compressUnderOneMiB, ONE_MIB } from "@/lib/pdf/size-target";
 import { runMerge } from "@/lib/pdf/run-merge";
 
 type Mode = "merge" | "compress";
-type Result = { blob: Blob; filename: string; before?: number };
+type ScanOption = ScanPreset | "under-one-mib";
+type Result = { blob: Blob; filename: string; before?: number; strictLimit?: boolean };
 
 function useDownloadUrl(result: Result | null) {
   const [current, setCurrent] = useState<{blob: Blob; url: string} | null>(null);
@@ -23,10 +25,10 @@ function useDownloadUrl(result: Result | null) {
 export function App() {
   const [mode, setMode] = useState<Mode>("merge");
   const [files, setFiles] = useState<SelectedPdf[]>([]);
-  const [preset, setPreset] = useState<ScanPreset>("balanced");
+  const [preset, setPreset] = useState<ScanOption>("balanced");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [progress, setProgress] = useState<{done: number; total: number} | null>(null);
+  const [progress, setProgress] = useState<{done: number; total: number; attempt?: number; attempts?: number} | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const running = useRef<AbortController | null>(null);
@@ -64,9 +66,28 @@ export function App() {
         const bytes = await runMerge(originals, done => setProgress({done, total: originals.length}), signal);
         setResult({blob: new Blob([bytes], {type: "application/pdf"}), filename: "merged.pdf"});
       } else {
-        const { compressScan } = await import("@/lib/pdf/compress");
         const original = originals[0];
-        const bytes = await compressScan(original, preset, (done, total) => setProgress({done, total}), signal);
+        const strictLimit = preset === "under-one-mib";
+        if (strictLimit && original.size < ONE_MIB) {
+          setNotice(`Already under 1 MiB: your original is ${original.size.toLocaleString()} bytes. No compression needed.`);
+          return;
+        }
+        const { compressScan } = await import("@/lib/pdf/compress");
+        let bytes: Awaited<ReturnType<typeof compressScan>>;
+        if (strictLimit) {
+          const result = await compressUnderOneMiB((settings, attempt, attempts) => {
+            setProgress(null);
+            return compressScan(original, settings,
+              (done, total) => setProgress({done, total, attempt, attempts}), signal);
+          }, signal);
+          if (!("output" in result)) {
+            setNotice(`Couldn't get under 1 MiB. The smallest result was ${result.smallestBytes.toLocaleString()} bytes. No file was created for download. If your upload allows multiple PDFs, try splitting the document.`);
+            return;
+          }
+          bytes = result.output;
+        } else {
+          bytes = await compressScan(original, scanPresets[preset], (done, total) => setProgress({done, total}), signal);
+        }
         if (bytes.byteLength >= original.size) {
           const nextStep = preset === "maximum"
             ? "Keep the original. This is already the strongest setting."
@@ -77,6 +98,7 @@ export function App() {
             blob: new Blob([new Uint8Array(bytes)], {type: "application/pdf"}),
             filename: original.name.replace(/\.pdf$/i, "-compressed.pdf"),
             before: original.size,
+            strictLimit,
           });
         }
       }
@@ -125,12 +147,14 @@ export function App() {
           onRemove={id => { setFiles(items => items.filter(item => item.id !== id)); clearOutcome(); }}/>
         {!isMerge && <div className="space-y-1">
           <label htmlFor="quality" className="block text-sm font-semibold">Output quality</label>
-          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" ? "max-note" : undefined}
-            onChange={e => { setPreset(e.target.value as ScanPreset); clearOutcome(); }}
+          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" || preset === "under-one-mib" ? "quality-note" : undefined}
+            onChange={e => { setPreset(e.target.value as ScanOption); clearOutcome(); }}
             className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm sm:w-auto">
             {Object.entries(scanPresets).map(([key, value]) => <option key={key} value={key}>{value.label} ({value.dpi} dpi max)</option>)}
+            <option value="under-one-mib">Under 1 MiB</option>
           </select>
-          {preset === "maximum" && <p id="max-note" className="text-sm text-muted-foreground">Fine print may be harder to read. Check the output before sharing it.</p>}
+          {preset === "maximum" && <p id="quality-note" className="text-sm text-muted-foreground">Fine print may be harder to read. Check the output before sharing it.</p>}
+          {preset === "under-one-mib" && <p id="quality-note" className="text-sm text-muted-foreground">Tries lower quality as needed. Downloads only below 1,048,576 bytes. Check fine print afterward.</p>}
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || files.length < (isMerge ? 2 : 1)} onClick={() => void run()}>
@@ -141,7 +165,7 @@ export function App() {
         <div role="status">
           {busy && <>
             <p className="mb-1 text-sm">{progress
-              ? `${isMerge ? "Files" : "Pages"} processed: ${progress.done} of ${progress.total}`
+              ? `${isMerge ? "Files" : "Pages"} processed: ${progress.done} of ${progress.total}${progress.attempt ? ` · Pass ${progress.attempt} of ${progress.attempts}` : ""}`
               : "Preparing PDF…"}</p>
             <progress className="w-full accent-primary" aria-label="PDF progress" max={progress?.total} value={progress?.done}/>
           </>}
@@ -151,6 +175,7 @@ export function App() {
               <p className="font-semibold">Your PDF is ready</p>
               <p className="text-sm text-muted-foreground">{result.before === undefined ? formatBytes(result.blob.size)
                 : `${formatBytes(result.before)} to ${formatBytes(result.blob.size)} · ${((1 - result.blob.size / result.before) * 100).toFixed(1)}% smaller`}</p>
+              {result.strictLimit && <p className="text-sm text-muted-foreground">{result.blob.size.toLocaleString()} bytes · Under 1 MiB</p>}
             </div>
             {url && <a className={buttonVariants()} href={url} download={result.filename}><Download aria-hidden="true" />Download PDF</a>}
           </div>}

@@ -16,7 +16,7 @@ Open the localhost URL shown in the terminal (normally `http://localhost:5173`).
 ## Tools
 
 - **Merge PDFs:** Add 2–30 files, use the move buttons to set the order, and download one PDF. Pages are copied without rasterizing; don't rely on document-level features such as bookmarks, interactive forms or digital signatures being preserved.
-- **Compress scans:** Choose one scan (up to 200 pages) and a quality preset. **Maximum compression** drops to up to 72 dpi and uses stronger JPEG compression; check that fine print remains readable. Compression rasterizes each page, so searchable text, clickable links, forms and digital signatures do not carry over. Prefer the original for text-heavy documents. If the result is not smaller, the app tells you to keep the original.
+- **Compress scans:** Choose one scan (up to 200 pages) and a quality preset. **Maximum compression** drops to up to 72 dpi and uses stronger JPEG compression; check that fine print remains readable. Compression rasterizes each page, so searchable text, clickable links, forms and digital signatures do not carry over. Prefer the original for text-heavy documents. If the result is not smaller, the app tells you to keep the original. The optional **Under 1 MiB** preset tries progressively lower quality and offers a download only if the finished PDF is strictly below 1,048,576 bytes. It leaves a file already under the limit alone and reports if no attempt fits.
 - Jobs support up to 100 MiB of input. Memory usage depends on page content and device; try smaller batches if needed. Password-protected files are not supported.
 
 ## Structure

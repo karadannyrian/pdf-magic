@@ -60,7 +60,11 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   const image = await original.embedJpg(Buffer.from(jpg, "base64"));
   original.addPage([450, 600]).drawImage(image, {x: 0, y: 0, width: 450, height: 600});
   original.addPage([450, 600]).drawImage(image, {x: 0, y: 0, width: 450, height: 600});
+  // Give the fixture enough document metadata to ensure the cap mode
+  // exercises compression instead of the already-small bypass.
+  original.setSubject("scan fixture ".repeat(50000));
   const input = Buffer.from(await original.save());
+  expect(input.byteLength).toBeGreaterThan(1024 ** 2);
   await page.getByTestId("pdf-input").setInputFiles({name: "sample.pdf", mimeType: "application/pdf", buffer: input});
   await page.getByLabel("Output quality").selectOption("small");
   await page.getByRole("button", {name: "Compress PDF"}).click();
@@ -76,6 +80,12 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   const maximum = await download(page);
   expect(maximum.pdf.getPages().map(p => p.getSize())).toEqual(result.pdf.getPages().map(p => p.getSize()));
   expect(maximum.bytes.byteLength).toBeLessThan(result.bytes.byteLength * 0.75);
+  await page.getByLabel("Output quality").selectOption("under-one-mib");
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  await expect(page.getByText(/bytes · Under 1 MiB/)).toBeVisible();
+  const capped = await download(page);
+  expect(capped.bytes.byteLength).toBeLessThan(1024 ** 2);
+  expect(capped.pdf.getPageCount()).toBe(original.getPageCount());
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(unexpected).toEqual([]);
 });
@@ -95,5 +105,16 @@ test("does not offer a larger scan output, and errors recover", async ({page}) =
   await page.getByLabel("Output quality").selectOption("maximum");
   await page.getByRole("button", {name: "Compress PDF"}).click();
   await expect(page.getByText(/already the strongest setting/)).toBeVisible();
+  await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+});
+
+test("leaves a file already under the strict cap alone", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name: "Compress scans"}).click();
+  await expect(page.getByLabel("Output quality")).toHaveValue("balanced");
+  await page.getByLabel("Output quality").selectOption("under-one-mib");
+  await page.getByTestId("pdf-input").setInputFiles(await fixture("tiny.pdf", 310));
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  await expect(page.getByText(/Already under 1 MiB/)).toBeVisible();
   await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
 });
