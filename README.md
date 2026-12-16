@@ -48,7 +48,7 @@ For a manual production release, authenticate with `npx wrangler login`, then ru
 ## Structure
 
 - `app/`: entry point, workflow state and theme.
-- `components/`: reusable upload/file queue and shadcn-style UI primitives.
+- `components/`: upload area, file queue and shadcn/ui components from the New York registry. The burgundy light and dark themes live in `app/globals.css`. Use `components.json` when adding components.
 - `lib/pdf/`: pure file helpers, pdf-lib merge in a dedicated worker, and PDF.js rendering/rebuild for scan compression. PDF.js parses in its own worker; the browser renders and encodes pages one at a time.
 - `scripts/`: copy local PDF.js assets for dev/build.
 - `tests/`: unit and browser regression tests.

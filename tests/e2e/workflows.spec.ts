@@ -43,7 +43,7 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   });
   await page.setViewportSize({width: 360, height: 800});
   await page.goto("/");
-  await page.getByRole("button", {name: "Compress scans"}).click();
+  await page.getByRole("tab", {name: "Compress scans"}).click();
   // A real image-backed PDF, encoded with the browser canvas.
   const jpg = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -84,7 +84,7 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
 
 test("recovers from invalid input and skips files already below the selected size", async ({page}) => {
   await page.goto("/");
-  await page.getByRole("button", {name: "Compress scans"}).click();
+  await page.getByRole("tab", {name: "Compress scans"}).click();
   await page.getByLabel("Target file size").selectOption("1");
   const input = page.getByTestId("pdf-input");
   await input.setInputFiles({name: "bad.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1_000_000)});
@@ -99,7 +99,7 @@ test("recovers from invalid input and skips files already below the selected siz
 
 test("optimizes a shared image without changing text or line drawing instructions", async ({page}) => {
   await page.goto("/");
-  await page.getByRole("button", {name: "Optimize PDF"}).click();
+  await page.getByRole("tab", {name: "Optimize PDF"}).click();
   const pdf = await PDFDocument.create();
   const jpeg = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
@@ -136,4 +136,16 @@ test("optimizes a shared image without changing text or line drawing instruction
   await page.getByRole("button", {name: "Optimize images"}).click();
   await expect(page.getByText(/No savings from optimizing/)).toBeVisible();
   await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+});
+
+test("keyboard navigation keeps files until a different tool is activated", async ({page}) => {
+  await page.goto("/");
+  await page.getByTestId("pdf-input").setInputFiles(await fixture("notes.pdf", 400));
+  await page.getByRole("tab", {name: "Merge PDFs"}).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", {name: "Optimize PDF"})).toBeFocused();
+  await expect(page.getByText("notes.pdf")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tabpanel", {name: "Optimize PDF"})).toBeVisible();
+  await expect(page.getByText("notes.pdf")).toHaveCount(0);
 });
