@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileStack, ScanLine, ShieldCheck } from "lucide-react";
+import { Download, FileDown, FileStack, ScanLine, ShieldCheck } from "lucide-react";
 import { FileDrop } from "@/components/file-drop";
 import { FileList, type SelectedPdf } from "@/components/file-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { formatBytes, moveItem, scanPresets, validateFiles, type ScanPreset } from "@/lib/pdf/files";
-import { compressUnderOneMiB, ONE_MIB } from "@/lib/pdf/size-target";
-import { runMerge } from "@/lib/pdf/run-merge";
+import { compressUnderLimit, FIVE_MB, ONE_MIB } from "@/lib/pdf/size-target";
+import { runMerge, runOptimize } from "@/lib/pdf/run-worker";
 
-type Mode = "merge" | "compress";
-type ScanOption = ScanPreset | "under-one-mib";
-type Result = { blob: Blob; filename: string; before?: number; strictLimit?: boolean };
+type Mode = "merge" | "optimize" | "compress";
+type ScanOption = ScanPreset | "under-one-mib" | "under-five-mb";
+type Result = { blob: Blob; filename: string; before?: number; limitLabel?: string };
 
 function useDownloadUrl(result: Result | null) {
   const [current, setCurrent] = useState<{blob: Blob; url: string} | null>(null);
@@ -35,13 +35,15 @@ export function App() {
   const url = useDownloadUrl(result);
   const isMerge = mode === "merge";
 
+  const isOptimize = mode === "optimize";
+
   function clearOutcome() { setResult(null); setError(""); setNotice(""); }
   function select(newFiles: File[]) {
     if (running.current || !newFiles.length) return;
     clearOutcome();
     const mapped = newFiles.map(file => ({id: crypto.randomUUID(), file}));
     try {
-      if (!isMerge && mapped.length !== 1) throw new Error("Choose one scanned PDF at a time.");
+      if (!isMerge && mapped.length !== 1) throw new Error("Choose one PDF at a time.");
       const next = isMerge ? [...files, ...mapped] : mapped;
       validateFiles(next.map(item => item.file));
       setFiles(next);
@@ -65,23 +67,37 @@ export function App() {
         setProgress({done: 0, total: originals.length});
         const bytes = await runMerge(originals, done => setProgress({done, total: originals.length}), signal);
         setResult({blob: new Blob([bytes], {type: "application/pdf"}), filename: "merged.pdf"});
+      } else if (isOptimize) {
+        const original = originals[0];
+        const bytes = await runOptimize(original, (done, total) => setProgress({done, total}), signal);
+        if (!bytes.length || bytes.length >= original.size) {
+          setNotice("No savings from optimizing embedded images. Keep the original.");
+        } else {
+          setResult({
+            blob: new Blob([bytes], {type: "application/pdf"}),
+            filename: original.name.replace(/\.pdf$/i, "-optimized.pdf"),
+            before: original.size,
+          });
+        }
       } else {
         const original = originals[0];
-        const strictLimit = preset === "under-one-mib";
-        if (strictLimit && original.size < ONE_MIB) {
-          setNotice(`Already under 1 MiB: your original is ${original.size.toLocaleString()} bytes. No compression needed.`);
+        const strictLimit = preset === "under-one-mib" || preset === "under-five-mb";
+        const limit = preset === "under-five-mb" ? FIVE_MB : ONE_MIB;
+        const limitLabel = limit === FIVE_MB ? "5 MB" : "1 MiB";
+        if (strictLimit && original.size < limit) {
+          setNotice(`Already under ${limitLabel}: your original is ${original.size.toLocaleString()} bytes. No compression needed.`);
           return;
         }
         const { compressScan } = await import("@/lib/pdf/compress");
         let bytes: Awaited<ReturnType<typeof compressScan>>;
         if (strictLimit) {
-          const result = await compressUnderOneMiB((settings, attempt, attempts) => {
+          const result = await compressUnderLimit(limit, (settings, attempt, attempts) => {
             setProgress(null);
             return compressScan(original, settings,
               (done, total) => setProgress({done, total, attempt, attempts}), signal);
           }, signal);
           if (!("output" in result)) {
-            setNotice(`Couldn't get under 1 MiB. The smallest result was ${result.smallestBytes.toLocaleString()} bytes. No file was created for download. If your upload allows multiple PDFs, try splitting the document.`);
+            setNotice(`Couldn't get under ${limitLabel}. The smallest result was ${result.smallestBytes.toLocaleString()} bytes. No file was created for download. If your upload allows multiple PDFs, try splitting the document.`);
             return;
           }
           bytes = result.output;
@@ -98,7 +114,7 @@ export function App() {
             blob: new Blob([new Uint8Array(bytes)], {type: "application/pdf"}),
             filename: original.name.replace(/\.pdf$/i, "-compressed.pdf"),
             before: original.size,
-            strictLimit,
+            limitLabel: strictLimit ? limitLabel : undefined,
           });
         }
       }
@@ -116,56 +132,59 @@ export function App() {
     <header className="mb-7 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 className="text-4xl font-bold tracking-tight">PDF Magic</h1>
-        <p className="mt-2 text-muted-foreground">Merge PDFs or shrink scans without uploading them.</p>
+        <p className="mt-2 text-muted-foreground">Merge PDFs, optimize images or shrink scans without uploading them.</p>
       </div>
       <span className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-sm font-medium">
         <ShieldCheck className="size-4" aria-hidden="true"/> On this device
       </span>
     </header>
     <section aria-label="PDF tools" className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6">
-      <div role="group" aria-label="PDF operation" className="mb-6 grid grid-cols-2 gap-2 rounded-xl bg-muted p-1.5">
-        {(["merge", "compress"] as const).map(value => {
-          const Icon = value === "merge" ? FileStack : ScanLine;
+      <div role="group" aria-label="PDF operation" className="mb-6 grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl bg-muted p-1.5">
+        {(["merge", "optimize", "compress"] as const).map(value => {
+          const Icon = value === "merge" ? FileStack : value === "optimize" ? FileDown : ScanLine;
           return <Button key={value} variant={mode === value ? "default" : "ghost"} disabled={busy}
             aria-pressed={mode === value} className="px-2" onClick={() => {
               if (mode !== value) { setMode(value); setFiles([]); clearOutcome(); }
             }}>
-            <Icon aria-hidden="true" />{value === "merge" ? "Merge PDFs" : "Compress scans"}
+            <Icon aria-hidden="true" />{value === "merge" ? "Merge PDFs" : value === "optimize" ? "Optimize PDF" : "Compress scans"}
           </Button>;
         })}
       </div>
       <div className="space-y-4">
         <div>
-          <h2 className="text-xl font-semibold">{isMerge ? "Combine PDFs in order" : "Make a scan smaller"}</h2>
+          <h2 className="text-xl font-semibold">{isMerge ? "Combine PDFs in order" : isOptimize ? "Shrink embedded images" : "Make a scan smaller"}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{isMerge
             ? "Add two or more PDFs and arrange them in the order you want."
+            : isOptimize ? "Keeps text and vector lines sharp. Images may lose detail. Editing invalidates digital signatures. For a strict size limit, use Compress scans."
             : "This makes each page an image. Searchable text, links, forms and digital signatures won’t carry over."}</p>
         </div>
         <FileDrop multiple={isMerge} onSelect={select} disabled={busy}/>
         <FileList items={files} reorder={isMerge} disabled={busy}
           onMove={(i, next) => { setFiles(items => moveItem(items, i, next)); clearOutcome(); }}
           onRemove={id => { setFiles(items => items.filter(item => item.id !== id)); clearOutcome(); }}/>
-        {!isMerge && <div className="space-y-1">
+        {mode === "compress" && <div className="space-y-1">
           <label htmlFor="quality" className="block text-sm font-semibold">Output quality</label>
-          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" || preset === "under-one-mib" ? "quality-note" : undefined}
+          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" || preset === "under-one-mib" || preset === "under-five-mb" ? "quality-note" : undefined}
             onChange={e => { setPreset(e.target.value as ScanOption); clearOutcome(); }}
             className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm sm:w-auto">
             {Object.entries(scanPresets).map(([key, value]) => <option key={key} value={key}>{value.label} ({value.dpi} dpi max)</option>)}
+            <option value="under-five-mb">Under 5 MB (color)</option>
             <option value="under-one-mib">Under 1 MiB</option>
           </select>
           {preset === "maximum" && <p id="quality-note" className="text-sm text-muted-foreground">Fine print may be harder to read. Check the output before sharing it.</p>}
+          {preset === "under-five-mb" && <p id="quality-note" className="text-sm text-muted-foreground">Keeps color and adjusts quality until the PDF is below 5,000,000 bytes. Check fine print afterward.</p>}
           {preset === "under-one-mib" && <p id="quality-note" className="text-sm text-muted-foreground">Tries lower quality as needed. Downloads only below 1,048,576 bytes. Check fine print afterward.</p>}
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || files.length < (isMerge ? 2 : 1)} onClick={() => void run()}>
-            {isMerge ? "Merge files" : "Compress PDF"}
+            {isMerge ? "Merge files" : isOptimize ? "Optimize images" : "Compress PDF"}
           </Button>
           {busy && <Button variant="outline" onClick={() => running.current?.abort()}>Cancel</Button>}
         </div>
         <div role="status">
           {busy && <>
             <p className="mb-1 text-sm">{progress
-              ? `${isMerge ? "Files" : "Pages"} processed: ${progress.done} of ${progress.total}${progress.attempt ? ` · Pass ${progress.attempt} of ${progress.attempts}` : ""}`
+              ? `${isMerge ? "Files" : isOptimize ? "Images" : "Pages"} processed: ${progress.done} of ${progress.total}${progress.attempt ? ` · Pass ${progress.attempt} of ${progress.attempts}` : ""}`
               : "Preparing PDF…"}</p>
             <progress className="w-full accent-primary" aria-label="PDF progress" max={progress?.total} value={progress?.done}/>
           </>}
@@ -175,7 +194,7 @@ export function App() {
               <p className="font-semibold">Your PDF is ready</p>
               <p className="text-sm text-muted-foreground">{result.before === undefined ? formatBytes(result.blob.size)
                 : `${formatBytes(result.before)} to ${formatBytes(result.blob.size)} · ${((1 - result.blob.size / result.before) * 100).toFixed(1)}% smaller`}</p>
-              {result.strictLimit && <p className="text-sm text-muted-foreground">{result.blob.size.toLocaleString()} bytes · Under 1 MiB</p>}
+              {result.limitLabel && <p className="text-sm text-muted-foreground">{result.blob.size.toLocaleString()} bytes · Under {result.limitLabel}</p>}
             </div>
             {url && <a className={buttonVariants()} href={url} download={result.filename}><Download aria-hidden="true" />Download PDF</a>}
           </div>}

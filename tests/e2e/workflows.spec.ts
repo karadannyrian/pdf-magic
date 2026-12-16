@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDocument } from "pdf-lib";
 import { readFile } from "node:fs/promises";
 
 async function fixture(name: string, width: number) {
@@ -62,9 +62,9 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   original.addPage([450, 600]).drawImage(image, {x: 0, y: 0, width: 450, height: 600});
   // Give the fixture enough document metadata to ensure the cap mode
   // exercises compression instead of the already-small bypass.
-  original.setSubject("scan fixture ".repeat(50000));
+  original.setSubject("scan fixture ".repeat(110000));
   const input = Buffer.from(await original.save());
-  expect(input.byteLength).toBeGreaterThan(1024 ** 2);
+  expect(input.byteLength).toBeGreaterThan(5_000_000);
   await page.getByTestId("pdf-input").setInputFiles({name: "sample.pdf", mimeType: "application/pdf", buffer: input});
   await page.getByLabel("Output quality").selectOption("small");
   await page.getByRole("button", {name: "Compress PDF"}).click();
@@ -86,6 +86,12 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   const capped = await download(page);
   expect(capped.bytes.byteLength).toBeLessThan(1024 ** 2);
   expect(capped.pdf.getPageCount()).toBe(original.getPageCount());
+  await page.getByLabel("Output quality").selectOption("under-five-mb");
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  await expect(page.getByText(/bytes · Under 5 MB/)).toBeVisible();
+  const color = await download(page);
+  expect(color.bytes.byteLength).toBeLessThan(5_000_000);
+  expect(color.pdf.getPageCount()).toBe(original.getPageCount());
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
   expect(unexpected).toEqual([]);
 });
@@ -116,5 +122,46 @@ test("leaves a file already under the strict cap alone", async ({page}) => {
   await page.getByTestId("pdf-input").setInputFiles(await fixture("tiny.pdf", 310));
   await page.getByRole("button", {name: "Compress PDF"}).click();
   await expect(page.getByText(/Already under 1 MiB/)).toBeVisible();
+  await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+});
+
+test("optimizes a shared image without changing text or line drawing instructions", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("button", {name: "Optimize PDF"}).click();
+  const pdf = await PDFDocument.create();
+  const jpeg = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1800;
+    canvas.height = 600;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#0974ac";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 1).split(",")[1];
+  });
+  const image = await pdf.embedJpg(Uint8Array.from(Buffer.from(jpeg, "base64")));
+  for (const label of ["First", "Second"]) {
+    const sheet = pdf.addPage();
+    sheet.drawText(label, {x: 30, y: 650});
+    sheet.drawLine({start: {x: 30, y: 630}, end: {x: 300, y: 630}});
+    sheet.drawImage(image, {x: 30, y: 200, width: 450, height: 150});
+  }
+  const buffer = Buffer.from(await pdf.save());
+  const source = await PDFDocument.load(buffer);
+  await page.getByTestId("pdf-input").setInputFiles({name: "mixed.pdf", mimeType: "application/pdf", buffer});
+  await page.getByRole("button", {name: "Optimize images"}).click();
+  const result = await download(page);
+  expect(result.name).toBe("mixed-optimized.pdf");
+  expect(result.bytes.length).toBeLessThan(buffer.length);
+  expect(result.pdf.context.lookup(image.ref)?.toString()).toContain("/Width 1400");
+  for (const sheet of source.getPages()) {
+    const contents = sheet.node.Contents() as PDFArray;
+    expect(result.pdf.context.lookup(sheet.ref)?.toString()).toBe(sheet.node.toString());
+    for (const ref of contents.asArray()) {
+      expect(result.pdf.context.lookup(ref)?.toString()).toBe(source.context.lookup(ref)?.toString());
+    }
+  }
+  await page.getByTestId("pdf-input").setInputFiles(await fixture("text.pdf", 400));
+  await page.getByRole("button", {name: "Optimize images"}).click();
+  await expect(page.getByText(/No savings from optimizing/)).toBeVisible();
   await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
 });

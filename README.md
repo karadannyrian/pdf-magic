@@ -1,6 +1,6 @@
 # PDF Magic
 
-A local web app for merging PDFs and shrinking scanned PDFs. Documents are held in browser memory, never uploaded, and never saved by the app. Only an explicit download saves the output to disk.
+A local web app for merging PDFs, optimizing embedded images and shrinking scans. Documents are held in browser memory, never uploaded, and never saved by the app. Only an explicit download saves the output to disk.
 
 ## Run locally
 
@@ -16,7 +16,9 @@ Open the localhost URL shown in the terminal (normally `http://localhost:5173`).
 ## Tools
 
 - **Merge PDFs:** Add 2–30 files, use the move buttons to set the order, and download one PDF. Pages are copied without rasterizing; don't rely on document-level features such as bookmarks, interactive forms or digital signatures being preserved.
+- **Optimize PDF** rewrites eligible embedded RGB images as smaller JPEGs (up to 1,400 pixels on the long edge). Existing text and vector graphics stay intact. Text inside photos can still lose detail. The browser skips unsupported images, including masked images and custom color spaces. This mode has no size guarantee. Editing invalidates digital signatures.
 - **Compress scans:** Choose one scan (up to 200 pages) and a quality preset. **Maximum compression** drops to up to 72 dpi and uses stronger JPEG compression; check that fine print remains readable. Compression rasterizes each page, so searchable text, clickable links, forms and digital signatures do not carry over. Prefer the original for text-heavy documents. If the result is not smaller, the app tells you to keep the original. The optional **Under 1 MiB** preset tries progressively lower quality and offers a download only if the finished PDF is strictly below 1,048,576 bytes. It leaves a file already under the limit alone and reports if no attempt fits.
+- **Under 5 MB (color)** keeps color and retries with lower JPEG quality and resolution. It allows extra detail for pages with many images and offers a download only below 5,000,000 bytes. As with all scan presets, check the flattened copy for legibility.
 - Jobs support up to 100 MiB of input. Memory usage depends on page content and device; try smaller batches if needed. Password-protected files are not supported.
 
 ## Structure
