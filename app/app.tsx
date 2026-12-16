@@ -3,12 +3,11 @@ import { Download, FileDown, FileStack, ScanLine, ShieldCheck } from "lucide-rea
 import { FileDrop } from "@/components/file-drop";
 import { FileList, type SelectedPdf } from "@/components/file-list";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { formatBytes, moveItem, scanPresets, validateFiles, type ScanPreset } from "@/lib/pdf/files";
-import { compressUnderLimit, FIVE_MB, ONE_MIB } from "@/lib/pdf/size-target";
+import { formatBytes, moveItem, validateFiles } from "@/lib/pdf/files";
+import { bytesFor, compressUnderLimit, targetsMB, type TargetMB } from "@/lib/pdf/size-target";
 import { runMerge, runOptimize } from "@/lib/pdf/run-worker";
 
 type Mode = "merge" | "optimize" | "compress";
-type ScanOption = ScanPreset | "under-one-mib" | "under-five-mb";
 type Result = { blob: Blob; filename: string; before?: number; limitLabel?: string };
 
 function useDownloadUrl(result: Result | null) {
@@ -25,7 +24,7 @@ function useDownloadUrl(result: Result | null) {
 export function App() {
   const [mode, setMode] = useState<Mode>("merge");
   const [files, setFiles] = useState<SelectedPdf[]>([]);
-  const [preset, setPreset] = useState<ScanOption>("balanced");
+  const [target, setTarget] = useState<TargetMB>(5);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [progress, setProgress] = useState<{done: number; total: number; attempt?: number; attempts?: number} | null>(null);
@@ -81,42 +80,27 @@ export function App() {
         }
       } else {
         const original = originals[0];
-        const strictLimit = preset === "under-one-mib" || preset === "under-five-mb";
-        const limit = preset === "under-five-mb" ? FIVE_MB : ONE_MIB;
-        const limitLabel = limit === FIVE_MB ? "5 MB" : "1 MiB";
-        if (strictLimit && original.size < limit) {
-          setNotice(`Already under ${limitLabel}: your original is ${original.size.toLocaleString()} bytes. No compression needed.`);
+        const limitLabel = `${target} MB`;
+        if (original.size < bytesFor(target)) {
+          setNotice(`Already under ${limitLabel}. Your original is ${original.size.toLocaleString()} bytes. No compression needed.`);
           return;
         }
         const { compressScan } = await import("@/lib/pdf/compress");
-        let bytes: Awaited<ReturnType<typeof compressScan>>;
-        if (strictLimit) {
-          const result = await compressUnderLimit(limit, (settings, attempt, attempts) => {
-            setProgress(null);
-            return compressScan(original, settings,
-              (done, total) => setProgress({done, total, attempt, attempts}), signal);
-          }, signal);
-          if (!("output" in result)) {
-            setNotice(`Couldn't get under ${limitLabel}. The smallest result was ${result.smallestBytes.toLocaleString()} bytes. No file was created for download. If your upload allows multiple PDFs, try splitting the document.`);
-            return;
-          }
-          bytes = result.output;
-        } else {
-          bytes = await compressScan(original, scanPresets[preset], (done, total) => setProgress({done, total}), signal);
+        const result = await compressUnderLimit(target, (settings, attempt, attempts) => {
+          setProgress(null);
+          return compressScan(original, settings,
+            (done, total) => setProgress({done, total, attempt, attempts}), signal);
+        }, signal);
+        if (!("output" in result)) {
+          setNotice(`Couldn't get under ${limitLabel}. The smallest result was ${result.smallestBytes.toLocaleString()} bytes. No download was created. Try splitting the document if your upload allows multiple PDFs.`);
+          return;
         }
-        if (bytes.byteLength >= original.size) {
-          const nextStep = preset === "maximum"
-            ? "Keep the original. This is already the strongest setting."
-            : "Keep the original or try Maximum compression.";
-          setNotice(`No savings: the original is ${formatBytes(original.size)} and the compressed copy would be ${formatBytes(bytes.byteLength)}. ${nextStep}`);
-        } else {
-          setResult({
-            blob: new Blob([new Uint8Array(bytes)], {type: "application/pdf"}),
-            filename: original.name.replace(/\.pdf$/i, "-compressed.pdf"),
-            before: original.size,
-            limitLabel: strictLimit ? limitLabel : undefined,
-          });
-        }
+        setResult({
+          blob: new Blob([new Uint8Array(result.output)], {type: "application/pdf"}),
+          filename: original.name.replace(/\.pdf$/i, "-compressed.pdf"),
+          before: original.size,
+          limitLabel,
+        });
       }
     } catch (problem) {
       if (controller.signal.aborted) setNotice("Cancelled. Your original files are unchanged.");
@@ -163,17 +147,15 @@ export function App() {
           onMove={(i, next) => { setFiles(items => moveItem(items, i, next)); clearOutcome(); }}
           onRemove={id => { setFiles(items => items.filter(item => item.id !== id)); clearOutcome(); }}/>
         {mode === "compress" && <div className="space-y-1">
-          <label htmlFor="quality" className="block text-sm font-semibold">Output quality</label>
-          <select id="quality" value={preset} disabled={busy} aria-describedby={preset === "maximum" || preset === "under-one-mib" || preset === "under-five-mb" ? "quality-note" : undefined}
-            onChange={e => { setPreset(e.target.value as ScanOption); clearOutcome(); }}
+          <label htmlFor="target" className="block text-sm font-semibold">Target file size</label>
+          <select id="target" value={target} disabled={busy} aria-describedby="target-note"
+            onChange={e => { setTarget(Number(e.target.value) as TargetMB); clearOutcome(); }}
             className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm sm:w-auto">
-            {Object.entries(scanPresets).map(([key, value]) => <option key={key} value={key}>{value.label} ({value.dpi} dpi max)</option>)}
-            <option value="under-five-mb">Under 5 MB (color)</option>
-            <option value="under-one-mib">Under 1 MiB</option>
+            {targetsMB.map(mb => <option key={mb} value={mb}>Under {mb} MB</option>)}
           </select>
-          {preset === "maximum" && <p id="quality-note" className="text-sm text-muted-foreground">Fine print may be harder to read. Check the output before sharing it.</p>}
-          {preset === "under-five-mb" && <p id="quality-note" className="text-sm text-muted-foreground">Keeps color and adjusts quality until the PDF is below 5,000,000 bytes. Check fine print afterward.</p>}
-          {preset === "under-one-mib" && <p id="quality-note" className="text-sm text-muted-foreground">Tries lower quality as needed. Downloads only below 1,048,576 bytes. Check fine print afterward.</p>}
+          <p id="target-note" className="text-sm text-muted-foreground">
+            Keeps color and reduces quality only as needed. Downloads must be below {bytesFor(target).toLocaleString()} bytes. Check fine print afterward.
+          </p>
         </div>}
         <div className="flex flex-wrap items-center gap-2">
           <Button disabled={busy || files.length < (isMerge ? 2 : 1)} onClick={() => void run()}>

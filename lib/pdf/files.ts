@@ -25,12 +25,3 @@ export function moveItem<T>(items: T[], index: number, target: number) {
   reordered.splice(target, 0, item);
   return reordered;
 }
-
-export const scanPresets = {
-  readable: { label: "Sharper", dpi: 170, quality: 0.84 },
-  balanced: { label: "Balanced", dpi: 135, quality: 0.72 },
-  small: { label: "Small", dpi: 105, quality: 0.58 },
-  maximum: { label: "Maximum compression", dpi: 72, quality: 0.38 },
-} as const;
-export type ScanPreset = keyof typeof scanPresets;
-export type ScanSettings = { dpi: number; quality: number; longEdge?: number };

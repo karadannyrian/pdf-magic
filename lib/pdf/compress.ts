@@ -1,7 +1,8 @@
 import { PDFDocument } from "pdf-lib";
 import { AnnotationMode, getDocument, GlobalWorkerOptions, OPS, PasswordResponses } from "pdfjs-dist";
 import workerURL from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { MAX_SCAN_PAGES, type ScanSettings } from "./files";
+import { MAX_SCAN_PAGES } from "./files";
+import type { ScanSettings } from "./size-target";
 
 GlobalWorkerOptions.workerSrc = workerURL;
 
@@ -55,14 +56,11 @@ export async function compressScan(
       if (![points.width, points.height].every(value => Number.isFinite(value) && value > 0)) {
         throw new Error(`Invalid dimensions on page ${index}.`);
       }
-      let edge = longEdge ?? 4096;
-      if (longEdge) {
-        // Pages assembled from many images often contain small receipt text.
-        const { fnArray } = await page.getOperatorList();
-        signal.throwIfAborted();
-        const images = fnArray.filter(op => op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject);
-        if (images.length >= 9) edge = Math.round(edge * 1.4);
-      }
+      // Pages assembled from many images often contain small receipt text.
+      const { fnArray } = await page.getOperatorList();
+      signal.throwIfAborted();
+      const images = fnArray.filter(op => op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject);
+      const edge = images.length >= 9 ? Math.round(longEdge * 1.4) : longEdge;
       const scale = Math.min(dpi / 72, edge / Math.max(points.width, points.height),
         Math.sqrt(8_000_000 / (points.width * points.height)));
       const viewport = page.getViewport({scale});
