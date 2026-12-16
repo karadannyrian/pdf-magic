@@ -41,8 +41,8 @@ For a manual production release, authenticate with `npx wrangler login`, then ru
 ## Tools
 
 - **Merge PDFs:** Add 2–30 files, use the move buttons to set the order, and download one PDF. Pages are copied without rasterizing; don't rely on document-level features such as bookmarks, interactive forms or digital signatures being preserved.
-- **Optimize PDF** rewrites eligible embedded RGB images as smaller JPEGs (up to 1,400 pixels on the long edge). Existing text and vector graphics stay intact. Text inside photos can still lose detail. The browser skips unsupported images, including masked images and custom color spaces. This mode has no size guarantee. Editing invalidates digital signatures.
-- **Compress scans** accepts one PDF of up to 200 pages. Choose a target of 1, 2, 5 (default) or 10 MB. Each target uses the same color JPEG settings and gives extra resolution to pages with many images. The app stops at the first result strictly below the limit (1 MB = 1,000,000 bytes). It leaves smaller originals alone and reports the smallest result if no pass fits. Check fine print afterward. Rasterizing pages removes searchable text, links, interactive forms and digital signatures. Choose Optimize PDF to preserve text and line art.
+- **Compress PDF → Smart compression** (default) first optimizes embedded images. Choose 1, 2, 5 (default) or 10 MB. Smaller originals are left alone. Downloads must be strictly below the target (1 MB = 1,000,000 bytes). If image optimization falls short, the app asks before rendering the original as color page images (up to 200 pages). This removes searchable text, links and interactive forms. Check fine print afterward.
+- **Compress PDF → Preserve text** only optimizes eligible embedded RGB images. Text and vector graphics remain intact. No target applies. A download is offered only if the file shrinks. Both modes invalidate digital signatures.
 - Jobs support up to 100 MiB of input. Memory usage depends on page content and device; try smaller batches if needed. Password-protected files are not supported.
 
 ## Structure
