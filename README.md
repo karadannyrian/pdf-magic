@@ -11,7 +11,32 @@ npm ci
 npm run dev
 ```
 
-Open the localhost URL shown in the terminal (normally `http://localhost:5173`). Vite serves the app files on loopback only. There is no application backend, account, API, database, analytics, or deployment configuration. npm needs network access to install dependencies; the app uses locally bundled dependencies and assets at runtime.
+Open the localhost URL shown in the terminal (normally `http://localhost:5173`). Vite serves the app files on loopback only. There is no application backend, account, API, database, or analytics. npm needs network access to install dependencies; the app uses locally bundled dependencies and assets at runtime.
+
+## Deploy to Cloudflare Workers
+
+This is an assets-only Worker. Wrangler serves `dist/` at the site root. PDF operations run in the browser. No server code, storage bindings or runtime secrets are required.
+
+### GitHub automatic deployments
+
+In Cloudflare **Workers & Pages**, create a Worker by importing the GitHub repository. Use these Workers Builds settings.
+
+| Setting | Value |
+| --- | --- |
+| Worker name | `pdf-magic` (must match `wrangler.jsonc`) |
+| Production branch | `main` |
+| Root directory | Repository root |
+| Build command | `npm run build` |
+| Deploy command | `npm run deploy` |
+| Node version | 24 (pinned in `.node-version`) |
+
+Keep automatic dependency installation enabled. Deploy after merging the configuration into the production branch. Check the workers.dev URL with a sample PDF before connecting a custom domain. Later pushes to the production branch trigger new builds.
+
+### Local checks and manual releases
+
+Run `npm ci`, then `npm run check:cf` to build and dry-run the deployment. Run `npm run preview:cf` to serve that build locally on port 4173. For automated checks, stop the preview first and run `CF_PREVIEW=1 npm run test:e2e` with Chromium installed.
+
+For a manual production release, authenticate with `npx wrangler login`, then run `npm run build && npm run deploy`. The deploy command publishes the current contents of `dist/`. Keep private files outside `public/` and `dist/`.
 
 ## Tools
 
