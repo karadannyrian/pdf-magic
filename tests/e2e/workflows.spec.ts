@@ -43,7 +43,7 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   });
   await page.setViewportSize({width: 360, height: 800});
   await page.goto("/");
-  await page.getByRole("button", {name: "Compress scans"}).click();
+  await page.getByRole("tab", {name: "Compress PDF"}).click();
   // A real image-backed PDF, encoded with the browser canvas.
   const jpg = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -65,6 +65,7 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
   const input = Buffer.from(await original.save());
   expect(input.byteLength).toBeGreaterThan(10_000_000);
   await page.getByTestId("pdf-input").setInputFiles({name: "sample.pdf", mimeType: "application/pdf", buffer: input});
+  await expect(page.getByLabel("Compression mode")).toHaveValue("smart");
   const target = page.getByLabel("Target file size");
   await expect(target).toHaveValue("5");
   await expect(target.locator("option")).toHaveText(["Under 1 MB", "Under 2 MB", "Under 5 MB", "Under 10 MB"]);
@@ -72,6 +73,14 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
     await target.selectOption(String(mb));
     await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
     await page.getByRole("button", {name: "Compress PDF"}).click();
+    await expect(page.getByRole("alert")).toContainText("removes searchable text");
+    await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+    if (mb === 5) {
+      await page.getByRole("button", {name: "Cancel"}).click();
+      await expect(page.getByRole("alert")).toHaveCount(0);
+      await page.getByRole("button", {name: "Compress PDF"}).click();
+    }
+    await page.getByRole("button", {name: "Flatten and compress"}).click();
     await expect(page.getByText(`bytes · Under ${mb} MB`)).toBeVisible();
     const result = await download(page);
     expect(result.name).toBe("sample-compressed.pdf");
@@ -84,7 +93,7 @@ test("compresses a scan on a phone viewport with no upload", async ({page}) => {
 
 test("recovers from invalid input and skips files already below the selected size", async ({page}) => {
   await page.goto("/");
-  await page.getByRole("button", {name: "Compress scans"}).click();
+  await page.getByRole("tab", {name: "Compress PDF"}).click();
   await page.getByLabel("Target file size").selectOption("1");
   const input = page.getByTestId("pdf-input");
   await input.setInputFiles({name: "bad.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1_000_000)});
@@ -99,15 +108,22 @@ test("recovers from invalid input and skips files already below the selected siz
 
 test("optimizes a shared image without changing text or line drawing instructions", async ({page}) => {
   await page.goto("/");
-  await page.getByRole("button", {name: "Optimize PDF"}).click();
+  await page.getByRole("tab", {name: "Compress PDF"}).click();
   const pdf = await PDFDocument.create();
   const jpeg = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1800;
     canvas.height = 600;
     const ctx = canvas.getContext("2d")!;
-    ctx.fillStyle = "#0974ac";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    // High-frequency color detail makes the source exceed 1 MB at quality 1.
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      pixels.data[i] = (i * 13) % 251;
+      pixels.data[i + 1] = (i * 31) % 253;
+      pixels.data[i + 2] = (i * 47) % 255;
+      pixels.data[i + 3] = 255;
+    }
+    ctx.putImageData(pixels, 0, 0);
     return canvas.toDataURL("image/jpeg", 1).split(",")[1];
   });
   const image = await pdf.embedJpg(Uint8Array.from(Buffer.from(jpeg, "base64")));
@@ -118,11 +134,15 @@ test("optimizes a shared image without changing text or line drawing instruction
     sheet.drawImage(image, {x: 30, y: 200, width: 450, height: 150});
   }
   const buffer = Buffer.from(await pdf.save());
+  expect(buffer.length).toBeGreaterThan(1_000_000);
+  await page.getByLabel("Target file size").selectOption("1");
   const source = await PDFDocument.load(buffer);
   await page.getByTestId("pdf-input").setInputFiles({name: "mixed.pdf", mimeType: "application/pdf", buffer});
-  await page.getByRole("button", {name: "Optimize images"}).click();
+  await page.getByRole("button", {name: "Compress PDF"}).click();
   const result = await download(page);
   expect(result.name).toBe("mixed-optimized.pdf");
+  expect(result.bytes.length).toBeLessThan(1_000_000);
+  await expect(page.getByText(/bytes · Under 1 MB/)).toBeVisible();
   expect(result.bytes.length).toBeLessThan(buffer.length);
   expect(result.pdf.context.lookup(image.ref)?.toString()).toContain("/Width 1400");
   for (const sheet of source.getPages()) {
@@ -132,8 +152,25 @@ test("optimizes a shared image without changing text or line drawing instruction
       expect(result.pdf.context.lookup(ref)?.toString()).toBe(source.context.lookup(ref)?.toString());
     }
   }
+  await page.getByLabel("Compression mode").selectOption("preserve");
+  await expect(page.getByLabel("Target file size")).toHaveCount(0);
+  await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+  await page.getByRole("button", {name: "Compress PDF"}).click();
+  expect((await download(page)).name).toBe("mixed-optimized.pdf");
   await page.getByTestId("pdf-input").setInputFiles(await fixture("text.pdf", 400));
-  await page.getByRole("button", {name: "Optimize images"}).click();
+  await page.getByRole("button", {name: "Compress PDF"}).click();
   await expect(page.getByText(/No savings from optimizing/)).toBeVisible();
   await expect(page.getByRole("link", {name: "Download PDF"})).toHaveCount(0);
+});
+
+test("keyboard navigation keeps files until a different tool is activated", async ({page}) => {
+  await page.goto("/");
+  await page.getByTestId("pdf-input").setInputFiles(await fixture("notes.pdf", 400));
+  await page.getByRole("tab", {name: "Merge PDFs"}).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", {name: "Compress PDF"})).toBeFocused();
+  await expect(page.getByText("notes.pdf")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("tabpanel", {name: "Compress PDF"})).toBeVisible();
+  await expect(page.getByText("notes.pdf")).toHaveCount(0);
 });

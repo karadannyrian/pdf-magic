@@ -1,39 +1,58 @@
 @import "tailwindcss";
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-input: var(--border);
   --color-primary: var(--primary);
-  --color-primary-hover: var(--primary-hover);
-  --color-primary-foreground: #ffffff;
-  --color-ring: var(--primary);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
 }
+
 :root {
   color-scheme: light;
-  --background: #f3f5fa;
-  --foreground: #151d34;
-  --card: #ffffff;
-  --muted: #edf0fb;
-  --muted-foreground: #535e75;
-  --border: #d0d7e6;
-  --primary: #4339a6;
-  --primary-hover: #352d89;
+  --background: #faf7f7;
+  --foreground: #2c1920;
+  --card: #fff;
+  --muted: #f5ecef;
+  --muted-foreground: #705963;
+  --border: #e3d3d9;
+  --primary: #800020;
+  --accent: #f7e1e7;
+  --accent-foreground: #800020;
+  --ring: #a32e50;
+  --destructive: #b42318;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --background: #121524;
-    --foreground: #f2f3fb;
-    --card: #1a2033;
-    --muted: #252d48;
-    --muted-foreground: #b9c3da;
-    --border: #46516b;
-    --primary: #6457ce;
-    --primary-hover: #5448b5;
+    --background: #180f13;
+    --foreground: #fff5f8;
+    --card: #25191e;
+    --muted: #38252d;
+    --muted-foreground: #d4bfc7;
+    --border: #644550;
+    --primary: #a92146;
+    --accent: #582437;
+    --accent-foreground: #ffb7ca;
+    --ring: #f78faa;
+    --destructive: #ffa99d;
   }
 }
-body { margin: 0; background: var(--background); color: var(--foreground); min-width: 280px; }
-button:not(:disabled) { cursor: pointer; }
+@layer base {
+  * { @apply border-border; }
+  body { @apply min-w-[280px] bg-background text-foreground; }
+  button:not(:disabled), select:not(:disabled) { cursor: pointer; }
+}
