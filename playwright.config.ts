@@ -8,7 +8,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined },
   },
   webServer: {
-    command: "npm run preview",
+    command: process.env.CF_PREVIEW === "1" ? "npm run preview:cf" : "npm run preview",
     url: "http://localhost:4173",
     reuseExistingServer: false,
   },
